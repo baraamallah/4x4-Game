@@ -12,6 +12,8 @@ import {
   JUMP_RAMPS,
   PLAYABLE_RADIUS,
   SURFACE_PHYSICS,
+  TERRAIN_CHUNK_GRID,
+  TERRAIN_SEGMENTS_PER_CHUNK,
   WATER_LEVEL,
   WORLD_HALF_SIZE,
   getBiomeAt,
@@ -85,7 +87,12 @@ export interface TerrainHeightfieldData {
   scale: { x: number; y: number; z: number };
 }
 
-export function buildTerrainHeightfieldData(nrows = 140, ncols = 140): TerrainHeightfieldData {
+const TERRAIN_SEGMENTS = TERRAIN_CHUNK_GRID * TERRAIN_SEGMENTS_PER_CHUNK;
+
+export function buildTerrainHeightfieldData(
+  nrows = TERRAIN_SEGMENTS,
+  ncols = TERRAIN_SEGMENTS
+): TerrainHeightfieldData {
   const fullSpan = WORLD_HALF_SIZE * 2;
   const heights = new Array<number>((nrows + 1) * (ncols + 1));
   // Rapier heightfield column-major indexing: col -> X, row -> Z
@@ -823,8 +830,8 @@ export class RapierGameWorld {
       .setRestitution(0.05);
     this.groundPlaneCollider = this.world.createCollider(groundPlaneDesc);
 
-    // 2. Terrain Heightfield collider covering the full 560m x 560m open world
-    const hf = buildTerrainHeightfieldData(140, 140);
+    // 2. Terrain heightfield collider covering the open world
+    const hf = buildTerrainHeightfieldData();
     const hfDesc = RAPIER.ColliderDesc.heightfield(
       hf.nrows,
       hf.ncols,

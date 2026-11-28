@@ -5,6 +5,8 @@ import {
   BRIDGE_CONFIG,
   DYNAMIC_PROP_SPAWNS,
   JUMP_RAMPS,
+  TERRAIN_CHUNK_GRID,
+  TERRAIN_SEGMENTS_PER_CHUNK,
   WATER_LEVEL,
   WINCH_ANCHORS,
   WORLD_HALF_SIZE,
@@ -54,10 +56,10 @@ const SURFACE_COLORS: Record<SurfaceMaterial, [number, number, number]> = {
 
 function buildTerrainChunks(textures: ProceduralTextureSet): THREE.Group {
   const terrainGroup = new THREE.Group();
-  const chunkGrid = 5; // 5x5 = 25 frustum-culled terrain chunks covering 560m x 560m
+  const chunkGrid = TERRAIN_CHUNK_GRID;
   const fullSize = WORLD_HALF_SIZE * 2;
   const chunkSize = fullSize / chunkGrid;
-  const segsPerChunk = 38;
+  const segsPerChunk = TERRAIN_SEGMENTS_PER_CHUNK;
 
   const terrainMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
@@ -82,6 +84,7 @@ function buildTerrainChunks(textures: ProceduralTextureSet): THREE.Group {
       geo.rotateX(-Math.PI / 2);
 
       const pos = geo.attributes.position as THREE.BufferAttribute;
+      const uv = geo.attributes.uv as THREE.BufferAttribute;
       const colors = new Float32Array(pos.count * 3);
 
       for (let i = 0; i < pos.count; i++) {
@@ -91,8 +94,9 @@ function buildTerrainChunks(textures: ProceduralTextureSet): THREE.Group {
         const wz = originZ + chunkSize * 0.5 + lz;
         const wy = getGroundHeight(wx, wz);
         pos.setY(i, wy);
+        uv.setXY(i, wx / chunkSize, -wz / chunkSize);
 
-        const surf = getSurfaceMaterialAt(wx, wz);
+        const surf = getSurfaceMaterialAt(wx, wz, wy);
         const base = SURFACE_COLORS[surf];
         const microVar =
           0.86 +
@@ -137,6 +141,23 @@ function buildTerrainChunks(textures: ProceduralTextureSet): THREE.Group {
 
       geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
       geo.computeVertexNormals();
+      const normals = geo.attributes.normal as THREE.BufferAttribute;
+      const normal = new THREE.Vector3();
+      const step = chunkSize / segsPerChunk;
+      const stride = segsPerChunk + 1;
+      for (let i = 0; i < pos.count; i++) {
+        const row = Math.floor(i / stride);
+        const col = i % stride;
+        if (row > 0 && row < segsPerChunk && col > 0 && col < segsPerChunk) continue;
+        const x = originX + col * step;
+        const z = originZ + row * step;
+        normal.set(
+          getGroundHeight(x - step, z) - getGroundHeight(x + step, z),
+          2 * step,
+          getGroundHeight(x, z - step) - getGroundHeight(x, z + step)
+        ).normalize();
+        normals.setXYZ(i, normal.x, normal.y, normal.z);
+      }
       geo.computeBoundingSphere();
 
       const chunkMesh = new THREE.Mesh(geo, terrainMat);
@@ -391,7 +412,7 @@ function buildBasecampOutpost(
     group.add(tank);
   }
 
-  // Tall Red & White Radio Communications Tower Landmark (visible across the 560m map!)
+  // Tall red and white radio tower landmark
   const towerGroup = new THREE.Group();
   towerGroup.position.set(-8.6, 0, -4.4);
   const segH = 4.2;
@@ -888,7 +909,7 @@ export function createWorldVisuals(
   const sunLight = new THREE.DirectionalLight(0xfff1d8, 2.3);
   sunLight.position.set(60, 85, 45);
   sunLight.castShadow = !isSoftwareGl;
-  sunLight.shadow.mapSize.set(1024, 1024);
+  sunLight.shadow.mapSize.set(2048, 2048);
   sunLight.shadow.camera.near = 5;
   sunLight.shadow.camera.far = 220;
   const d = 62;
@@ -1026,7 +1047,7 @@ export function createWorldVisuals(
         THREE.SRGBColorSpace
       );
       fogColor.copy(skyColor);
-      fog.density = quality === 'low' ? 0.0038 : 0.0022;
+      fog.density = quality === 'low' ? 0.0038 : 0.00165;
     }
 
     hemiLight.color.copy(skyColor);
@@ -1087,6 +1108,7 @@ export function createWorldVisuals(
     });
     sky.geometry.dispose();
     sky.material.dispose();
+    sunLight.shadow.dispose();
     scene.remove(group);
     scene.remove(sky);
     scene.remove(sunLight);

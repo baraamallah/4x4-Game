@@ -1,7 +1,9 @@
 import type { BiomeType, SurfaceMaterial } from './types';
 
-export const WORLD_HALF_SIZE = 280; // 560m x 560m open world
-export const PLAYABLE_RADIUS = 252;
+export const WORLD_HALF_SIZE = 448;
+export const PLAYABLE_RADIUS = 412;
+export const TERRAIN_CHUNK_GRID = 8;
+export const TERRAIN_SEGMENTS_PER_CHUNK = 32;
 export const WATER_LEVEL = -0.35;
 
 // Bridge across forest river channel
@@ -271,6 +273,12 @@ export function getSpeedwayDistance(x: number, z: number): number {
   return dist;
 }
 
+const OUTER_TRAIL: [number, number][] = [
+  [-88, -10], [-176, -75], [-255, -108], [-310, -175], [-238, -274],
+  [-105, -323], [30, -346], [168, -303], [273, -240], [344, -148],
+  [367, -8], [345, 98], [282, 158], [194, 110],
+];
+
 // Main trail network distance for smoother drivable off-road tracks
 export function getTrailDistance(x: number, z: number): number {
   // 1. Central staging pad at (0, 0)
@@ -322,7 +330,14 @@ export function getTrailDistance(x: number, z: number): number {
     if (d < distSwampTrail) distSwampTrail = d;
   }
 
-  return Math.min(padDist, distBridgeRoad, distMtnTrail, distSpeedway, distSwampTrail);
+  let outerDist = 999;
+  for (let i = 1; i < OUTER_TRAIL.length; i++) {
+    const [ax, az] = OUTER_TRAIL[i - 1];
+    const [bx, bz] = OUTER_TRAIL[i];
+    outerDist = Math.min(outerDist, distToSegment(x, z, ax, az, bx, bz));
+  }
+
+  return Math.min(padDist, distBridgeRoad, distMtnTrail, distSpeedway, distSwampTrail, outerDist);
 }
 
 export function isOnBridge(x: number, z: number): boolean {
@@ -366,11 +381,15 @@ export function getGroundHeight(x: number, z: number): number {
   const mtnPeak = getMountainPeakInfluence(x, z);
   const secPeak = getSecondaryPeakInfluence(x, z);
   const farPeak = getFarRidgePeakInfluence(x, z);
+  const northRidge = 1 - smoothstep(0, 125, Math.hypot(x - 55, z + 323));
+  const westRidge = 1 - smoothstep(0, 90, Math.hypot(x + 232, z + 232));
   const mountainH =
     3.5 +
     mtnPeak * 41.0 +
     secPeak * 29.0 +
     farPeak * 34.0 +
+    northRidge * 36 +
+    westRidge * 29 +
     Math.abs(macro) * 10.0 +
     medium * 2.8 +
     micro * 0.42;
@@ -486,11 +505,11 @@ export function getTerrainNormal(x: number, z: number): { nx: number; ny: number
   return { nx: nx / len, ny: ny / len, nz: nz / len };
 }
 
-export function getSurfaceMaterialAt(x: number, z: number): SurfaceMaterial {
+export function getSurfaceMaterialAt(x: number, z: number, groundHeight?: number): SurfaceMaterial {
   if (isOnBridge(x, z)) return 'wood';
   if (getJumpRampElevation(x, z) !== null) return 'wood';
 
-  const h = getGroundHeight(x, z);
+  const h = groundHeight ?? getGroundHeight(x, z);
   if (h < WATER_LEVEL - 0.05) return 'water';
 
   // High-speed Salt Flats & Dirt Speedway give crisp high-traction dirt/packed-alkali grip
@@ -562,7 +581,7 @@ function isNearJumpRamp(x: number, z: number, pad = 12): boolean {
   return false;
 }
 
-// Deterministic generation of trees, rocks, and desert mesas across the 560m open world
+// Deterministic generation of trees, rocks, and desert mesas across the open world
 export function getWorldObstacles(): StaticObstacle[] {
   if (cachedObstacles) return cachedObstacles;
   const list: StaticObstacle[] = [];
@@ -573,11 +592,11 @@ export function getWorldObstacles(): StaticObstacle[] {
     return (seed - 1) / 2147483646;
   };
 
-  // 1. Forest & Mountain Foothill Pine Trees (290 trees)
+  // 1. Forest & Mountain Foothill Pine Trees
   let treeCount = 0;
-  for (let attempts = 0; attempts < 1900 && treeCount < 290; attempts++) {
-    const x = (rand() * 2 - 1) * 240;
-    const z = (rand() * 2 - 1) * 240;
+  for (let attempts = 0; attempts < 4200 && treeCount < 620; attempts++) {
+    const x = (rand() * 2 - 1) * PLAYABLE_RADIUS;
+    const z = (rand() * 2 - 1) * PLAYABLE_RADIUS;
     if (Math.hypot(x, z) < 28) continue; // Keep basecamp & outpost clear
     if (Math.hypot(x - 32, z - 11) < 18) continue; // Keep suspension test pad clear
     if (Math.hypot(x + 22, z - 14) < 18) continue; // Keep outpost clear
@@ -613,11 +632,11 @@ export function getWorldObstacles(): StaticObstacle[] {
     treeCount++;
   }
 
-  // 2. Boulders & Rock Outcrops (190 boulders)
+  // 2. Boulders & Rock Outcrops
   let rockCount = 0;
-  for (let attempts = 0; attempts < 1600 && rockCount < 190; attempts++) {
-    const x = (rand() * 2 - 1) * 242;
-    const z = (rand() * 2 - 1) * 242;
+  for (let attempts = 0; attempts < 3500 && rockCount < 420; attempts++) {
+    const x = (rand() * 2 - 1) * PLAYABLE_RADIUS;
+    const z = (rand() * 2 - 1) * PLAYABLE_RADIUS;
     if (Math.hypot(x, z) < 26) continue;
     if (Math.hypot(x - 32, z - 11) < 18) continue;
     if (Math.hypot(x + 22, z - 14) < 18) continue;
@@ -659,6 +678,9 @@ export function getWorldObstacles(): StaticObstacle[] {
     [164, 12, 6.8],
     [42, 168, 7.2],
     [194, -22, 8.4],
+    [315, 177, 11.2],
+    [273, 245, 9.4],
+    [383, 48, 8.7],
   ];
   mesaCoords.forEach(([x, z, scale], idx) => {
     const h = getGroundHeight(x, z);

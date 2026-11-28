@@ -23,6 +23,7 @@ import type {
   WeatherType,
 } from '@/lib/game/types';
 import { VEHICLE_SPECS } from '@/lib/game/vehicles';
+import { WORLD_HALF_SIZE } from '@/lib/game/terrain';
 import { createInitialModeProgress } from '@/lib/game/modes';
 import type { EngineCallbacks } from '@/lib/game/engine';
 import { MultiplayerClient } from '@/lib/game/multiplayerClient';
@@ -87,24 +88,26 @@ function useIsClient(): boolean {
   );
 }
 
-function detectSoftwareWebGL(): boolean {
-  if (typeof document === 'undefined') return false;
+function detectWebGL(): 'hardware' | 'software' | 'unavailable' {
+  let gl: WebGL2RenderingContext | null = null;
   try {
-    const gl = document.createElement('canvas').getContext('webgl2');
-    if (!gl) return true;
+    gl = document.createElement('canvas').getContext('webgl2');
+    if (!gl) return 'unavailable';
     const ext = gl.getExtension('WEBGL_debug_renderer_info');
     const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
     const gpu = String(gl.getParameter(param));
-    gl.getExtension('WEBGL_lose_context')?.loseContext();
-    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu) ? 'software' : 'hardware';
   } catch {
-    return true;
+    return 'unavailable';
+  } finally {
+    gl?.getExtension('WEBGL_lose_context')?.loseContext();
   }
 }
 
 export default function GameShell() {
   const isClient = useIsClient();
-  const isSoftwareGl = useMemo(() => (isClient ? detectSoftwareWebGL() : false), [isClient]);
+  const graphics = useMemo(() => (isClient ? detectWebGL() : null), [isClient]);
+  const isSoftwareGl = graphics === 'software';
 
   const sceneRef = useRef<OffroadSceneHandle | null>(null);
   const mpRef = useRef<MultiplayerClient | null>(null);
@@ -114,6 +117,13 @@ export default function GameShell() {
   const [vehicleId, setVehicleId] = useState<VehicleId>('pickup');
   const [mode, setMode] = useState<GameMode>('free_roam');
   const [settings, setSettings] = useState<GameSettings>(INITIAL_SETTINGS);
+  const renderDpr: number | [number, number] = isSoftwareGl || settings.quality === 'low'
+    ? 1
+    : settings.quality === 'ultra'
+      ? 2.5
+      : settings.quality === 'high'
+        ? [1.5, 2]
+        : 1.2;
   const [telemetry, setTelemetry] = useState<HudTelemetry>(INITIAL_TELEMETRY);
   const [summary, setSummary] = useState<RunSummary | null>(null);
 
@@ -135,18 +145,11 @@ export default function GameShell() {
       onConnectionChange: (connected) => setMpConnected(connected),
       onRoomUpdated: (updatedRoom) => {
         setRoom(updatedRoom);
-        if (updatedRoom && sceneRef.current) {
-          setSettings((prev) => {
-            const next = {
-              ...prev,
-              weather: updatedRoom.weather,
-              timeOfDay: updatedRoom.timeOfDay,
-            };
-            sceneRef.current?.updateSettings(next);
-            return next;
-          });
-        }
-        if (!updatedRoom) {
+        if (updatedRoom) {
+          const environment = { weather: updatedRoom.weather, timeOfDay: updatedRoom.timeOfDay };
+          setSettings((prev) => ({ ...prev, ...environment }));
+          sceneRef.current?.updateSettings(environment);
+        } else {
           sceneRef.current?.clearRemotePlayers();
         }
       },
@@ -208,18 +211,20 @@ export default function GameShell() {
   }, []);
 
   const handleStartDriving = useCallback(() => {
+    const scene = sceneRef.current;
+    if (!scene) return;
     setLobbyOpen(false);
     setSummary(null);
     const { mode: curMode, vehicleId: curVehicle } = stateRefs.current;
     (document.activeElement as HTMLElement | null)?.blur?.();
-    sceneRef.current?.startSession(curMode, curVehicle);
+    scene.startSession(curMode, curVehicle);
   }, []);
 
   // Title-screen Enter / Space start handshake
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const { phase: curPhase, lobbyOpen: isLobby } = stateRefs.current;
-      if (curPhase !== 'title' || isLobby) return;
+      if (e.repeat || curPhase !== 'title' || isLobby) return;
       if (e.target instanceof HTMLElement && ['INPUT', 'TEXTAREA', 'BUTTON'].includes(e.target.tagName)) {
         return;
       }
@@ -245,11 +250,8 @@ export default function GameShell() {
   }, []);
 
   const handleUpdateSettings = useCallback((partial: Partial<GameSettings>) => {
-    setSettings((prev) => {
-      const next = { ...prev, ...partial };
-      sceneRef.current?.updateSettings(next);
-      return next;
-    });
+    setSettings((prev) => ({ ...prev, ...partial }));
+    sceneRef.current?.updateSettings(partial);
     if (partial.weather !== undefined || partial.timeOfDay !== undefined) {
       mpRef.current?.syncEnvironment({
         weather: partial.weather,
@@ -306,11 +308,11 @@ export default function GameShell() {
         data-testid="webgl-canvas-mount"
         className="fixed inset-0 h-full w-full"
       >
-        {isClient && (
+        {graphics && graphics !== 'unavailable' && (
           <Canvas
             frameloop={isSoftwareGl ? 'demand' : 'always'}
-            dpr={isSoftwareGl ? 1 : [1, 2]}
-            shadows={!isSoftwareGl}
+            dpr={renderDpr}
+            shadows={!isSoftwareGl && settings.quality !== 'low' ? 'percentage' : false}
             gl={{
               antialias: !isSoftwareGl,
               powerPreference: 'high-performance',
@@ -320,7 +322,7 @@ export default function GameShell() {
             camera={{
               fov: INITIAL_SETTINGS.fov,
               near: 0.15,
-              far: 780,
+              far: WORLD_HALF_SIZE * 3,
               position: [6, 5, 16],
             }}
           >
@@ -351,6 +353,8 @@ export default function GameShell() {
           selectedVehicle={vehicleId}
           selectedMode={mode}
           activeRoom={room}
+          ready={telemetry.rapierReady}
+          graphicsUnavailable={graphics === 'unavailable'}
           onSelectVehicle={handleSelectVehicle}
           onSelectMode={handleSelectMode}
           onStartSolo={handleStartDriving}

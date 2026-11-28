@@ -167,7 +167,7 @@ const TerrainAndWorldColliders = memo(function TerrainAndWorldColliders({
   propBodiesRef,
   propColliderHandlesRef,
 }: TerrainAndWorldCollidersProps) {
-  const hfData = useMemo(() => buildTerrainHeightfieldData(140, 140), []);
+  const hfData = useMemo(() => buildTerrainHeightfieldData(), []);
   const obstacles = useMemo(() => getWorldObstacles(), []);
 
   const rampSpecs = useMemo(
@@ -218,7 +218,7 @@ const TerrainAndWorldColliders = memo(function TerrainAndWorldColliders({
         />
       </RigidBody>
 
-      {/* 2. 560m x 560m Open-World Terrain Heightfield Collider */}
+      {/* 2. Open-world terrain heightfield */}
       <RigidBody type="fixed" name="terrain-heightfield" colliders={false} friction={0.85} restitution={0.05}>
         <HeightfieldCollider
           args={[hfData.nrows, hfData.ncols, hfData.heights, hfData.scale]}
@@ -609,27 +609,6 @@ const RapierPhysicsScene = forwardRef<OffroadSceneHandle, RapierPhysicsSceneProp
       });
     }, []);
 
-    const applyQualityToRenderer = useCallback(() => {
-      const { gl: renderer } = getThree();
-      const q = settingsRef.current.quality;
-      if (isSoftwareGl) {
-        renderer.setPixelRatio(1);
-        renderer.shadowMap.enabled = false;
-      } else {
-        const pr =
-          q === 'ultra'
-            ? Math.min(window.devicePixelRatio, 2)
-            : q === 'high'
-              ? 1.5
-              : q === 'medium'
-                ? 1.2
-                : 1;
-        renderer.setPixelRatio(pr);
-        renderer.shadowMap.enabled = q !== 'low';
-        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-      }
-    }, [getThree, isSoftwareGl]);
-
     // One-time Three.js visual scene setup (RoomEnvironment, world chunks, vehicles, particles, audio)
     useEffect(() => {
       disposedRef.current = false;
@@ -641,10 +620,10 @@ const RapierPhysicsScene = forwardRef<OffroadSceneHandle, RapierPhysicsSceneProp
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 0.96;
-      applyQualityToRenderer();
-
       const pmrem = new THREE.PMREMGenerator(renderer);
-      const envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
+      const roomEnvironment = new RoomEnvironment();
+      const envRT = pmrem.fromScene(roomEnvironment, 0.04);
+      roomEnvironment.dispose();
       activeScene.environment = envRT.texture;
       activeScene.environmentIntensity = 0.45;
       pmrem.dispose();
@@ -723,9 +702,10 @@ const RapierPhysicsScene = forwardRef<OffroadSceneHandle, RapierPhysicsSceneProp
         audioRef.current?.dispose();
         audioRef.current = null;
         envRT.dispose();
+        Object.values(textures).forEach((texture) => texture.dispose());
         activeScene.environment = null;
       };
-    }, [applyQualityToRenderer, emitHudTelemetry, getThree, invalidate, isSoftwareGl, snapCameraToCurrentMode]);
+    }, [emitHudTelemetry, getThree, invalidate, isSoftwareGl, snapCameraToCurrentMode]);
 
     // Imperative controller actions
     const setPhaseAction = useCallback(
@@ -733,6 +713,8 @@ const RapierPhysicsScene = forwardRef<OffroadSceneHandle, RapierPhysicsSceneProp
         phaseRef.current = next;
         document.body.dataset.state = next;
         keysHeldRef.current.clear();
+        shiftUpQueuedRef.current = false;
+        shiftDownQueuedRef.current = false;
         draggingLookRef.current = false;
 
         if (next === 'playing') {
@@ -960,7 +942,6 @@ const RapierPhysicsScene = forwardRef<OffroadSceneHandle, RapierPhysicsSceneProp
         resetModeAndVehicle: resetModeAndVehicleAction,
         updateSettings: (partial) => {
           settingsRef.current = { ...settingsRef.current, ...partial };
-          applyQualityToRenderer();
           const { camera: activeCam } = getThree();
           if (activeCam instanceof THREE.PerspectiveCamera) {
             activeCam.fov = settingsRef.current.fov;
@@ -1033,7 +1014,6 @@ const RapierPhysicsScene = forwardRef<OffroadSceneHandle, RapierPhysicsSceneProp
         },
       }),
       [
-        applyQualityToRenderer,
         cycleCameraAction,
         cycleTimeOfDayAction,
         emitHudTelemetry,
@@ -1081,9 +1061,8 @@ const RapierPhysicsScene = forwardRef<OffroadSceneHandle, RapierPhysicsSceneProp
           audioRef.current?.unlock();
         }
 
-        const wasHeld = keysHeldRef.current.has(code);
+        if (e.repeat || keysHeldRef.current.has(code)) return;
         keysHeldRef.current.add(code);
-        if (wasHeld) return;
 
         if (code === 'Escape' || code === 'KeyP') {
           if (phaseRef.current === 'playing') setPhaseAction('paused');
@@ -1112,14 +1091,13 @@ const RapierPhysicsScene = forwardRef<OffroadSceneHandle, RapierPhysicsSceneProp
 
       const onBlur = () => {
         keysHeldRef.current.clear();
+        shiftUpQueuedRef.current = false;
+        shiftDownQueuedRef.current = false;
         draggingLookRef.current = false;
       };
 
       const onVisibilityChange = () => {
-        if (document.hidden) {
-          keysHeldRef.current.clear();
-          draggingLookRef.current = false;
-        }
+        if (document.hidden) onBlur();
       };
 
       const dom = gl.domElement;
@@ -1153,6 +1131,7 @@ const RapierPhysicsScene = forwardRef<OffroadSceneHandle, RapierPhysicsSceneProp
       dom.addEventListener('pointerdown', onPointerDown);
       window.addEventListener('pointermove', onPointerMove);
       window.addEventListener('pointerup', onPointerUp);
+      window.addEventListener('pointercancel', onPointerUp);
 
       return () => {
         window.removeEventListener('keydown', onKeyDown);
@@ -1162,6 +1141,7 @@ const RapierPhysicsScene = forwardRef<OffroadSceneHandle, RapierPhysicsSceneProp
         dom.removeEventListener('pointerdown', onPointerDown);
         window.removeEventListener('pointermove', onPointerMove);
         window.removeEventListener('pointerup', onPointerUp);
+        window.removeEventListener('pointercancel', onPointerUp);
       };
     }, [
       cycleCameraAction,

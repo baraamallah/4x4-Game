@@ -22,6 +22,7 @@ interface MinimapProps {
 }
 
 const SIZE = 148;
+const MAP_RESOLUTION = SIZE * 2;
 
 export default function Minimap({
   x,
@@ -40,11 +41,11 @@ export default function Minimap({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const img = ctx.createImageData(SIZE, SIZE);
-    for (let py = 0; py < SIZE; py++) {
-      for (let px = 0; px < SIZE; px++) {
-        const wx = ((px / SIZE) * 2 - 1) * WORLD_HALF_SIZE;
-        const wz = ((py / SIZE) * 2 - 1) * WORLD_HALF_SIZE;
+    const img = ctx.createImageData(MAP_RESOLUTION, MAP_RESOLUTION);
+    for (let py = 0; py < MAP_RESOLUTION; py++) {
+      for (let px = 0; px < MAP_RESOLUTION; px++) {
+        const wx = ((px / MAP_RESOLUTION) * 2 - 1) * WORLD_HALF_SIZE;
+        const wz = ((py / MAP_RESOLUTION) * 2 - 1) * WORLD_HALF_SIZE;
         const h = getGroundHeight(wx, wz);
         const biome = getBiomeAt(wx, wz);
         const trail = getTrailDistance(wx, wz);
@@ -94,7 +95,7 @@ export default function Minimap({
           b = Math.round(b * 0.55 + 94 * 0.45);
         }
 
-        const idx = (py * SIZE + px) * 4;
+        const idx = (py * MAP_RESOLUTION + px) * 4;
         img.data[idx] = Math.min(255, r);
         img.data[idx + 1] = Math.min(255, g);
         img.data[idx + 2] = Math.min(255, b);
@@ -102,6 +103,7 @@ export default function Minimap({
       }
     }
     ctx.putImageData(img, 0, 0);
+    ctx.setTransform(2, 0, 0, 2, 0, 0);
 
     // Subtle compass letters on terrain canvas
     ctx.fillStyle = 'rgba(242, 239, 232, 0.72)';
@@ -120,6 +122,7 @@ export default function Minimap({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
+    ctx.setTransform(2, 0, 0, 2, 0, 0);
     ctx.clearRect(0, 0, SIZE, SIZE);
 
     const toMap = (wx: number, wz: number): [number, number] => [
@@ -180,12 +183,12 @@ export default function Minimap({
       style={{ width: SIZE, height: SIZE }}
       aria-label="Terrain minimap"
     >
-      <canvas ref={bgCanvasRef} width={SIZE} height={SIZE} className="block" />
+      <canvas ref={bgCanvasRef} width={MAP_RESOLUTION} height={MAP_RESOLUTION} className="block h-full w-full" />
       <canvas
         ref={overlayCanvasRef}
-        width={SIZE}
-        height={SIZE}
-        className="pointer-events-none absolute inset-0 block"
+        width={MAP_RESOLUTION}
+        height={MAP_RESOLUTION}
+        className="pointer-events-none absolute inset-0 block h-full w-full"
       />
     </div>
   );

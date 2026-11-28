@@ -3,9 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "tsx server.ts",
+    "dev": "node --import tsx server.ts",
     "build": "next build",
-    "start": "node server.ts",
+    "start": "node --import tsx server.ts --production",
+    "test": "node --import tsx --test lib/game/game.test.ts",
     "lint": "eslint .",
     "clean": "next clean"
   },

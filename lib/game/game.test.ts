@@ -5,11 +5,14 @@ import {
   DYNAMIC_PROP_SPAWNS,
   JUMP_RAMPS,
   SURFACE_PHYSICS,
+  PLAYABLE_RADIUS,
+  WORLD_HALF_SIZE,
   getBiomeAt,
   getGroundHeight,
   getSurfaceMaterialAt,
   getTerrainHeight,
   getTerrainNormal,
+  getTrailDistance,
   getWorldObstacles,
 } from './terrain';
 import { VEHICLE_LIST, VEHICLE_SPECS } from './vehicles';
@@ -190,6 +193,35 @@ test('Rapier 3D physics world creates ground plane, heightfield, props, and keep
   }
 });
 
+test('the outer trail has matching ground collision and room to drive beyond the old boundary', async () => {
+  const x = 367;
+  const z = -8;
+  assert.ok(Math.hypot(x, z) < PLAYABLE_RADIUS);
+  assert.equal(getTrailDistance(x, z), 0);
+  assert.ok(getWorldObstacles().some((obstacle) => Math.hypot(obstacle.x, obstacle.z) > 300));
+
+  const RAPIER = await initRapier();
+  const world = new RapierGameWorld(RAPIER);
+  try {
+    const ray = new RAPIER.Ray({ x, y: 75, z }, { x: 0, y: -1, z: 0 });
+    const hit = world.world.castRay(ray, 100, true);
+    assert.ok(hit);
+    assert.ok(Math.abs(75 - hit.timeOfImpact - getGroundHeight(x, z)) < 0.3);
+
+    const spec = VEHICLE_SPECS.pickup;
+    const state = createInitialVehicleState(spec, x, z, 0);
+    world.attachVehicle(state, spec);
+    for (let i = 0; i < 90; i++) {
+      world.stepVehicle(state, spec, { ...IDLE_INPUT, throttle: 0.6 }, 1 / 60);
+    }
+    assert.ok(Math.hypot(state.x, state.z) > 300);
+    assert.ok(state.z < z - 3);
+    assert.ok(state.wheels.some((wheel) => wheel.grounded));
+  } finally {
+    world.dispose();
+  }
+});
+
 test('Rapier 3D Stratos Rally 4x4 reaches high speed (> 200 km/h) with Turbo Boost on the Salt Flats', async () => {
   const RAPIER = await initRapier();
   const rw = new RapierGameWorld(RAPIER);
@@ -245,8 +277,8 @@ test('Rapier 3D detects real collision events when vehicle impacts a dynamic pro
 test('shared @react-three/rapier heightfield builder and vehicle pre/post step functions work accurately', async () => {
   const hf = buildTerrainHeightfieldData(140, 140);
   assert.equal(hf.heights.length, 141 * 141);
-  assert.equal(hf.scale.x, 560);
-  assert.equal(hf.scale.z, 560);
+  assert.equal(hf.scale.x, WORLD_HALF_SIZE * 2);
+  assert.equal(hf.scale.z, WORLD_HALF_SIZE * 2);
   // Center cell (col=70, row=70) corresponds to world (0, 0)
   const centerIdx = 70 * 141 + 70;
   assert.ok(

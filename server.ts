@@ -2,8 +2,11 @@ import { createServer } from 'http';
 import { parse } from 'url';
 import next from 'next';
 import { Server as SocketIOServer } from 'socket.io';
+import { WORLD_HALF_SIZE } from './lib/game/terrain';
 
-const dev = process.env.NODE_ENV !== 'production';
+const production = process.argv.includes('--production') || process.env.NODE_ENV === 'production';
+if (production) Object.assign(process.env, { NODE_ENV: 'production' });
+const dev = !production;
 const hostname = '0.0.0.0';
 const port = parseInt(process.env.PORT || '3000', 10);
 
@@ -298,9 +301,9 @@ app.prepare().then(() => {
 
       const now = Date.now();
       const dtSec = Math.max(0.016, (now - player.lastUpdateMs) / 1000);
-      const nextX = clamp(Number(raw.x), -275, 275);
+      const nextX = clamp(Number(raw.x), -WORLD_HALF_SIZE, WORLD_HALF_SIZE);
       const nextY = clamp(Number(raw.y), -10, 110);
-      const nextZ = clamp(Number(raw.z), -275, 275);
+      const nextZ = clamp(Number(raw.z), -WORLD_HALF_SIZE, WORLD_HALF_SIZE);
 
       // Server anti-teleport sanity validation (allow large jump on vehicle recover/mode switch)
       const moved = Math.hypot(nextX - player.x, nextZ - player.z);
@@ -335,9 +338,9 @@ app.prepare().then(() => {
       player.winchTarget =
         Array.isArray(raw.winchTarget) && raw.winchTarget.length === 3
           ? [
-              clamp(Number(raw.winchTarget[0]), -275, 275),
+              clamp(Number(raw.winchTarget[0]), -WORLD_HALF_SIZE, WORLD_HALF_SIZE),
               clamp(Number(raw.winchTarget[1]), -10, 110),
-              clamp(Number(raw.winchTarget[2]), -275, 275),
+              clamp(Number(raw.winchTarget[2]), -WORLD_HALF_SIZE, WORLD_HALF_SIZE),
             ]
           : null;
       player.lastUpdateMs = now;

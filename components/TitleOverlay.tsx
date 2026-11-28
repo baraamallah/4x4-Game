@@ -3,11 +3,14 @@
 import { Users, Play } from 'lucide-react';
 import type { GameMode, RoomStatePayload, VehicleId } from '@/lib/game/types';
 import { VEHICLE_LIST, VEHICLE_SPECS } from '@/lib/game/vehicles';
+import { WORLD_HALF_SIZE } from '@/lib/game/terrain';
 
 interface TitleOverlayProps {
   selectedVehicle: VehicleId;
   selectedMode: GameMode;
   activeRoom: RoomStatePayload | null;
+  ready: boolean;
+  graphicsUnavailable: boolean;
   onSelectVehicle: (id: VehicleId) => void;
   onSelectMode: (mode: GameMode) => void;
   onStartSolo: () => void;
@@ -15,7 +18,7 @@ interface TitleOverlayProps {
 }
 
 const MODE_OPTIONS: { id: GameMode; label: string; detail: string }[] = [
-  { id: 'free_roam', label: 'Free Roam', detail: '560m map & Salt Flats' },
+  { id: 'free_roam', label: 'Free Roam', detail: `${WORLD_HALF_SIZE * 2}m map & Salt Flats` },
   { id: 'trail_challenge', label: 'Trail Challenge', detail: '8 timed checkpoints' },
   { id: 'hill_climb', label: 'Hill Climb', detail: 'Mt. Ridgeline ascent' },
   { id: 'recovery', label: 'Recovery', detail: 'Swamp winch rescue' },
@@ -25,6 +28,8 @@ export default function TitleOverlay({
   selectedVehicle,
   selectedMode,
   activeRoom,
+  ready,
+  graphicsUnavailable,
   onSelectVehicle,
   onSelectMode,
   onStartSolo,
@@ -192,11 +197,12 @@ export default function TitleOverlay({
           <button
             type="button"
             data-start="true"
+            disabled={!ready}
             onClick={onStartSolo}
-            className="flex h-11 w-full items-center justify-center gap-2.5 bg-[#e2922c] px-5 font-display text-base font-bold tracking-wide text-[#131512] transition-colors hover:bg-[#ef9f39] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f2efe8]"
+            className="flex h-11 w-full items-center justify-center gap-2.5 bg-[#e2922c] px-5 font-display text-base font-bold tracking-wide text-[#131512] transition-colors hover:bg-[#ef9f39] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#f2efe8] disabled:opacity-60"
           >
             <Play className="h-4 w-4 fill-current" />
-            <span>{activeRoom ? `Drive in Room ${activeRoom.code}` : 'Start Driving'}</span>
+            <span>{graphicsUnavailable ? 'WebGL 2 required' : !ready ? 'Loading terrain…' : activeRoom ? `Drive in Room ${activeRoom.code}` : 'Start Driving'}</span>
           </button>
 
           <button
