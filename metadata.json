@@ -1,0 +1,6 @@
+{
+  "name": "Ridgeline 4x4",
+  "description": "Realistic 3D multiplayer off-road driving simulator built with Three.js, featuring 4WD suspension physics, four explorable biomes, trail challenges, hill climbs, and winch recovery missions.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}
